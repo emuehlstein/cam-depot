@@ -34,7 +34,7 @@ public class CamDepot implements IPlugin {
     static final String PREF_BASE_URL = "camdepot_base_url";
     /** Key for the plugin's entry in ATAK's Tool Preferences. */
     private static final String PREFS_KEY = "camdepotPreference";
-    static final String DEFAULT_BASE_URL = "https://mapdepot.takwerx.org/camdepot";
+    static final String DEFAULT_BASE_URL = "https://raw.githubusercontent.com/emuehlstein/cam-depot/ashcam/test-catalog";
 
     IServiceController serviceController;
     Context pluginContext;
