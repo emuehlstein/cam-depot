@@ -581,6 +581,22 @@ public final class CamDepotPane implements CameraStore.Listener {
                                 if (detailHost != null)
                                     detailHost.setWide(wide);
                             }
+
+                            @Override
+                            public double[] wallOrigin() {
+                                // Same origin the list sorts by, so the wall and
+                                // the list never disagree about what is nearest.
+                                final GeoPoint p = originPoint();
+                                if (p == null || !p.isValid())
+                                    return null;
+                                return new double[] {
+                                        p.getLatitude(), p.getLongitude() };
+                            }
+
+                            @Override
+                            public Context uiContext() {
+                                return mapView.getContext();
+                            }
                         });
                 ((ViewGroup) wallPage).addView(wall.page());
                 wall.page().findViewById(R.id.btn_wall_back).setOnClickListener(
@@ -1839,15 +1855,8 @@ public final class CamDepotPane implements CameraStore.Listener {
         final boolean live = liveOnly.isChecked();
         final boolean still = stillOnly.isChecked();
 
-        GeoPoint from = center;
         final double radiusMeters = radiusBig > 0 ? Units.bigToMeters(radiusBig) : 0;
-        if (from == null) {
-            final com.atakmap.android.maps.Marker self = mapView.getSelfMarker();
-            if (self != null && self.getPoint() != null)
-                from = self.getPoint();
-            else
-                from = mapView.getPoint().get();
-        }
+        final GeoPoint from = originPoint();
 
         final List<Camera> out = new ArrayList<>();
         for (Camera c : all) {
@@ -2119,6 +2128,23 @@ public final class CamDepotPane implements CameraStore.Listener {
                 return false;
         }
         return true;
+    }
+
+    /**
+     * Where distances are measured from: the operator's chosen centre, else the
+     * self marker, else wherever the map is looking.
+     *
+     * <p>Pulled out of the list filter so the wall can ask the same question.
+     * Two copies of this would be two definitions of "nearest", and the list and
+     * the wall would quietly disagree about which camera is closest.
+     */
+    private GeoPoint originPoint() {
+        if (center != null)
+            return center;
+        final com.atakmap.android.maps.Marker self = mapView.getSelfMarker();
+        if (self != null && self.getPoint() != null)
+            return self.getPoint();
+        return mapView.getPoint().get();
     }
 
     private static void sortForList(List<Camera> cameras, final GeoPoint from) {

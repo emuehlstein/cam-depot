@@ -13,7 +13,9 @@
 
 package com.atakmap.android.camdepot.ui;
 
+import android.app.AlertDialog;
 import android.content.Context;
+import android.content.DialogInterface;
 import android.graphics.Bitmap;
 import android.os.Handler;
 import android.os.Looper;
@@ -103,6 +105,23 @@ public final class WallView {
 
         /** Operator asked for the whole screen, or for the map back. */
         void onWideToggled(boolean wide);
+
+        /**
+         * Where "nearest" is measured from, as {lat, lon}, or null if that is
+         * not known yet.
+         *
+         * <p>The pane already decides this -- it honours the operator's choice
+         * of my-location or map-centre and falls back when the self marker has
+         * no fix -- so the wall asks rather than working it out again and
+         * disagreeing with the list underneath it.
+         */
+        double[] wallOrigin();
+
+        /**
+         * A context fit to show a dialog on -- the MapView's, in practice.
+         * The plugin's own context is not an Activity and will not host one.
+         */
+        Context uiContext();
     }
 
     private final Context pluginContext;
@@ -122,6 +141,25 @@ public final class WallView {
     private boolean open;
     private long periodMs = DEFAULT_PERIOD_MS;
 
+    /**
+     * What the wall shows, as count/interval pairs. A count of 0 means the
+     * favourites wall, where the interval does not apply.
+     *
+     * <p>Presets rather than three separate controls because the header is one
+     * row and these are the combinations that are actually useful: the counts
+     * are the ones that tile cleanly, and an interval below half a minute
+     * re-ranks faster than a driver crosses anything.
+     */
+    private static final int[] PRESET_COUNT = {0, 4, 4, 9, 9, 9, 16, 16};
+    private static final long[] PRESET_MS = {
+            0L, 30000L, 60000L, 30000L, 60000L, 300000L, 60000L, 300000L};
+
+    /** Index into the presets above. 0 is favourites, which is the default. */
+    private int preset;
+
+    /** The cameras on the wall right now, for incumbency and change detection. */
+    private final List<Camera> shown = new ArrayList<>();
+
     /** Columns in use right now. Recomputed from the pane's real width, never
      *  from the device: the same pane is half the screen or all of it. */
     private int columns = 2;
@@ -129,6 +167,7 @@ public final class WallView {
     private int gridW, gridH;
     private final float density;
     private final Button wideButton;
+    private final Button sourceButton;
     /** True while the pane has been widened to the whole screen. */
     private boolean wide;
 
@@ -160,6 +199,17 @@ public final class WallView {
                 wideButton.setText(wide
                         ? R.string.wall_collapse : R.string.wall_expand);
                 host.onWideToggled(wide);
+            }
+        });
+
+        // One button, not a row of spinners: the header is deliberately a single
+        // line, and every line of chrome above the wall is a tile the operator
+        // does not get.
+        this.sourceButton = page.findViewById(R.id.btn_wall_source);
+        this.sourceButton.setOnClickListener(new View.OnClickListener() {
+            @Override
+            public void onClick(View v) {
+                askForSource();
             }
         });
 
@@ -245,6 +295,7 @@ public final class WallView {
             return;
         open = true;
         rebuild();
+        scheduleReRank();
     }
 
     /**
@@ -257,12 +308,14 @@ public final class WallView {
      */
     public void close() {
         open = false;
+        handler.removeCallbacks(reRank);
         // The next open starts at half width, which is what the pane will be.
         wide = false;
         wideButton.setText(R.string.wall_expand);
         for (int i = 0; i < tiles.size(); i++)
             tiles.get(i).stop();
         tiles.clear();
+        shown.clear();
         grid.removeAllViews();
         fetcher.clear();
     }
@@ -279,9 +332,13 @@ public final class WallView {
         tiles.clear();
         grid.removeAllViews();
 
-        final List<Camera> all = resolveFavorites();
+        final List<Camera> all = resolveSource();
         final List<Camera> chosen = all.subList(0,
                 WallLayout.visibleTiles(all.size()));
+        // Remember what is up, so the next ranking knows which cameras are
+        // incumbent and whether anything actually changed.
+        shown.clear();
+        shown.addAll(chosen);
         if (chosen.isEmpty()) {
             empty.setVisibility(View.VISIBLE);
             grid.setVisibility(View.GONE);
@@ -375,6 +432,94 @@ public final class WallView {
                 out.add(c);
         }
         return out;
+    }
+
+    /** Whichever list the current preset calls for. */
+    private List<Camera> resolveSource() {
+        final int count = PRESET_COUNT[preset];
+        if (count == 0)
+            return resolveFavorites();
+        final double[] origin = host.wallOrigin();
+        // No fix and no map centre means no "nearest". An empty wall says so
+        // through the usual empty state rather than guessing at an origin.
+        if (origin == null)
+            return new ArrayList<>();
+        return WallRanking.nearest(store.everywhere(), origin[0], origin[1],
+                count, shown, WallRanking.DEFAULT_HYSTERESIS_M);
+    }
+
+    /**
+     * Re-rank a nearest wall as the operator moves.
+     *
+     * <p>The rebuild is conditional on purpose. Re-ranking is cheap; rebuilding
+     * is not, because every tile loses its running fetch and starts cold. Drive
+     * a mile with no change in which cameras are closest and the wall does not
+     * so much as blink.
+     */
+    private final Runnable reRank = new Runnable() {
+        @Override
+        public void run() {
+            if (!open)
+                return;
+            if (PRESET_COUNT[preset] != 0
+                    && !WallRanking.sameWall(shown, resolveSource()))
+                rebuild();
+            scheduleReRank();
+        }
+    };
+
+    /** Arm the re-rank timer, if the current preset wants one. */
+    private void scheduleReRank() {
+        handler.removeCallbacks(reRank);
+        final long every = PRESET_MS[preset];
+        if (open && every > 0)
+            handler.postDelayed(reRank, every);
+    }
+
+    /** Label for the header button: the wall's source, at a glance. */
+    private String sourceLabel() {
+        if (PRESET_COUNT[preset] == 0)
+            return pluginContext.getString(R.string.wall_source_favorites);
+        return pluginContext.getString(R.string.wall_source_nearest,
+                PRESET_COUNT[preset], PRESET_MS[preset] / 1000);
+    }
+
+    /** Ask which wall to show. */
+    private void askForSource() {
+        final String[] labels = new String[PRESET_COUNT.length];
+        for (int i = 0; i < labels.length; i++)
+            labels[i] = PRESET_COUNT[i] == 0
+                    ? pluginContext.getString(R.string.wall_source_favorites)
+                    : pluginContext.getString(R.string.wall_source_nearest,
+                            PRESET_COUNT[i], PRESET_MS[i] / 1000);
+
+        new AlertDialog.Builder(host.uiContext())
+                .setTitle(R.string.wall_source_title)
+                .setSingleChoiceItems(labels, preset,
+                        new DialogInterface.OnClickListener() {
+                            @Override
+                            public void onClick(DialogInterface d, int which) {
+                                d.dismiss();
+                                usePreset(which);
+                            }
+                        })
+                .setNegativeButton(android.R.string.cancel, null)
+                .show();
+    }
+
+    /** Switch the wall to {@code which} and redraw it. */
+    private void usePreset(int which) {
+        if (which < 0 || which >= PRESET_COUNT.length || which == preset)
+            return;
+        preset = which;
+        sourceButton.setText(sourceLabel());
+        // Changing source drops incumbency: the old wall has no claim on the
+        // tiles of the new one.
+        shown.clear();
+        if (open) {
+            rebuild();
+            scheduleReRank();
+        }
     }
 
     /** One cell: its camera, its views, and its own repeating timer. */

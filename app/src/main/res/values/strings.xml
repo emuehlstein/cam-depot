@@ -35,6 +35,9 @@
     <string name="wall_subtitle_capped">Showing %1$d of %2$d cameras, refreshing every %3$d s</string>
     <string name="wall_tile_desc">Camera picture</string>
     <string name="wall_expand">Full</string>
+    <string name="wall_source_title">Wall shows</string>
+    <string name="wall_source_favorites">Favorites</string>
+    <string name="wall_source_nearest">Nearest %1$d · %2$d s</string>
     <string name="wall_collapse">Half</string>
     <string name="wall_offline">offline</string>
     <string name="wall_no_picture">no picture</string>
