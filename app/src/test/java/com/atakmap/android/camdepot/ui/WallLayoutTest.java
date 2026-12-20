@@ -129,6 +129,19 @@ public class WallLayoutTest {
     }
 
     @Test
+    public void sevenTilesOnATabletSpreadAcrossColumns() {
+        // The 1.9.2 regression, as seen on a 10" tablet: seven cameras came up
+        // in a single vertical row. The arithmetic was never the problem -- a
+        // 1400 x 1000 box gives one column 243 px tiles, two 435 px, three
+        // 466 px, four only 350 px, so three wins and the wall reads 3/3/1.
+        //
+        // What broke it was the grid being measured for its own contents, so
+        // the width fed back on itself and collapsed. Keeping the case here
+        // pins the intent even though only a layout pass can reproduce the bug.
+        assertEquals(3, WallLayout.chooseColumns(1400, 1000, 7, MAX_COLS, 225, 3));
+    }
+
+    @Test
     public void unmeasuredHeightTakesTheFirstLegibleCount() {
         // h == 0 means the grid has not been laid out yet.
         assertEquals(1, WallLayout.chooseColumns(1000, 0, 16, MAX_COLS, MIN_W));

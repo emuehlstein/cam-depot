@@ -324,6 +324,21 @@ public final class WallView {
         final int rowH = (cellW - TILE_MARGIN_PX * 2)
                 * TILE_ASPECT_H / TILE_ASPECT_W;
 
+        // Centre the block of tiles in whichever direction has slack. This is
+        // padding on a match_parent grid rather than a gravity on a wrap_content
+        // one on purpose: the layout listener measures the grid's own bounds, so
+        // a grid that sizes to its contents feeds its own width back in and the
+        // wall collapses to a single column. Padding leaves those bounds alone.
+        if (gridW > 0) {
+            final int rows = WallLayout.rowsFor(n, columns);
+            final int padX = Math.max(0, (gridW - columns * cellW) / 2);
+            // Top only: padding both ends would push the content past the
+            // viewport and raise a scrollbar on a wall that already fits.
+            final int padY = Math.max(0,
+                    (gridH - rows * (rowH + TILE_MARGIN_PX * 2)) / 2);
+            grid.setPadding(padX, padY, padX, 0);
+        }
+
         for (int i = 0; i < n; i++) {
             final Camera c = chosen.get(i);
             final View v = PluginLayoutInflater.inflate(pluginContext,
