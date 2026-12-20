@@ -4,6 +4,7 @@
 package com.atakmap.android.camdepot.ui;
 
 import static org.junit.Assert.assertEquals;
+import static org.junit.Assert.assertFalse;
 import static org.junit.Assert.assertTrue;
 
 import org.junit.Test;
@@ -145,5 +146,71 @@ public class WallLayoutTest {
     public void unmeasuredHeightTakesTheFirstLegibleCount() {
         // h == 0 means the grid has not been laid out yet.
         assertEquals(1, WallLayout.chooseColumns(1000, 0, 16, MAX_COLS, MIN_W));
+    }
+
+    // --- filling the box -------------------------------------------------
+
+    @Test
+    public void cellsDivideTheBoxWithNothingLeftOver() {
+        // The whole point of the change: rows * cellHeight is the box, so there
+        // is no slack for the wall to park as a band of padding.
+        assertEquals(300, WallLayout.cellHeight(900, 9, 3, 0));
+        assertEquals(450, WallLayout.cellHeight(900, 4, 2, 0));
+        assertEquals(225, WallLayout.cellHeight(900, 4, 1, 0));
+    }
+
+    @Test
+    public void aFullGridSpansOneColumnPerTile() {
+        for (int i = 0; i < 9; i++) {
+            assertEquals(1, WallLayout.columnSpan(9, 3, i));
+            assertEquals(i % 3, WallLayout.columnStart(9, 3, i));
+        }
+    }
+
+    @Test
+    public void aLoneStragglerTakesTheWholeLastRow() {
+        // Seven in three columns: 3 + 3 + 1, and that last one is stretched
+        // across all three rather than sitting beside two empty cells.
+        assertEquals(1, WallLayout.columnSpan(7, 3, 5));
+        assertEquals(3, WallLayout.columnSpan(7, 3, 6));
+        assertEquals(0, WallLayout.columnStart(7, 3, 6));
+    }
+
+    @Test
+    public void anUnevenLastRowStillAddsUpToTheFullWidth() {
+        // Five in three columns: 3 + 2. Three columns do not halve, so the
+        // first straggler takes two and the second takes one. Uneven, but the
+        // row is full, which is the thing that matters.
+        assertEquals(2, WallLayout.columnSpan(5, 3, 3));
+        assertEquals(1, WallLayout.columnSpan(5, 3, 4));
+        assertEquals(0, WallLayout.columnStart(5, 3, 3));
+        assertEquals(2, WallLayout.columnStart(5, 3, 4));
+
+        // Whatever the shape, the spans across the last row total the columns.
+        for (int n = 1; n <= 16; n++) {
+            for (int cols = 1; cols <= 4; cols++) {
+                final int rows = WallLayout.rowsFor(n, cols);
+                final int start = (rows - 1) * cols;
+                int total = 0;
+                for (int i = start; i < n; i++)
+                    total += WallLayout.columnSpan(n, cols, i);
+                assertEquals("n=" + n + " cols=" + cols, cols, total);
+            }
+        }
+    }
+
+    @Test
+    public void aTooSmallBoxGivesUpOnFillingAndScrolls() {
+        // 200 px wide cannot hold a legible second column, so the wall is back
+        // to 16:9 tiles on width and a scrollbar.
+        assertFalse(WallLayout.fills(200, 100, 9, 2, MIN_W));
+        assertTrue(WallLayout.fills(1600, 900, 9, 3, MIN_W));
+    }
+
+    @Test
+    public void sevenCamerasDoNotCollapseToOneColumn() {
+        // The 1.9.2 regression, kept as a test. Seven tiles in a landscape box
+        // is a grid, not a stack.
+        assertTrue(WallLayout.chooseColumns(1600, 900, 7, MAX_COLS, MIN_W) > 1);
     }
 }

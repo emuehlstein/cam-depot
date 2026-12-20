@@ -21,9 +21,14 @@
         android:layout_weight="1"
         android:fillViewport="true">
 
+        <!-- match_parent, not wrap_content: with fillViewport on the ScrollView
+             this stretches to the viewport, which is what gives the image below
+             a weight to grow into. As wrap_content the column was only as tall
+             as its content and the picture stayed at its fixed height with the
+             rest of the pane left blank under it. -->
         <LinearLayout
             android:layout_width="match_parent"
-            android:layout_height="wrap_content"
+            android:layout_height="match_parent"
             android:orientation="vertical">
 
             <!-- baselineAligned="false" is load bearing. A horizontal LinearLayout
@@ -55,11 +60,22 @@
                     android:contentDescription="@string/favorite" />
             </LinearLayout>
 
+            <!-- Takes whatever the info row and the buttons leave, rather than a
+                 fixed 220dp that was the same small picture whether the pane was
+                 half the screen or all of it.
+
+                 adjustViewBounds is gone with it: it resizes the view to the
+                 bitmap, which is the opposite of filling a given box, and it
+                 would hand the height back the moment a camera returned a short
+                 image. fitCenter still shows the whole frame, because a single
+                 camera is looked at rather than glanced at, so this one
+                 letterboxes where a wall tile crops. -->
             <ImageView
                 android:id="@+id/image"
                 android:layout_width="match_parent"
-                android:layout_height="220dp"
-                android:adjustViewBounds="true"
+                android:layout_height="0dp"
+                android:layout_weight="1"
+                android:minHeight="220dp"
                 android:scaleType="fitCenter"
                 android:contentDescription="@string/camera_image" />
 

@@ -265,10 +265,14 @@ public final class WallView {
      * wide by throwing away half the height. A gap costs nothing; a cropped
      * camera costs the operator the top and bottom of the scene.
      */
-    private GridLayout.LayoutParams cell(int index, int cellW, int rowH) {
+    private GridLayout.LayoutParams cell(int index, int cellW, int rowH,
+            int start, int span) {
+        // A tile in a part-full last row covers more than one column, so its
+        // position is the running total of the spans before it rather than
+        // index % columns, which would have it start under the previous tile.
         final GridLayout.LayoutParams lp = new GridLayout.LayoutParams(
                 GridLayout.spec(index / columns),
-                GridLayout.spec(index % columns));
+                GridLayout.spec(start, span));
         lp.width = cellW - TILE_MARGIN_PX * 2;
         lp.height = rowH;
         lp.setMargins(TILE_MARGIN_PX, TILE_MARGIN_PX,
@@ -372,36 +376,48 @@ public final class WallView {
         // leaves the operator a blank wall. The layout listener corrects this as
         // soon as a real width exists.
         //
-        // The tile takes the height into account as well as the width, so a wall
-        // with room to spare grows into it instead of leaving a band of empty
-        // space below the last row. See WallLayout#tileWidth.
-        final int cellW = gridW > 0
-                ? WallLayout.tileWidth(gridW, gridH, n, columns, TILE_MARGIN_PX)
-                : (int) (MIN_TILE_W_DP * density);
-        final int rowH = (cellW - TILE_MARGIN_PX * 2)
-                * TILE_ASPECT_H / TILE_ASPECT_W;
-
-        // Centre the block of tiles in whichever direction has slack. This is
-        // padding on a match_parent grid rather than a gravity on a wrap_content
-        // one on purpose: the layout listener measures the grid's own bounds, so
-        // a grid that sizes to its contents feeds its own width back in and the
-        // wall collapses to a single column. Padding leaves those bounds alone.
-        if (gridW > 0) {
-            final int rows = WallLayout.rowsFor(n, columns);
-            final int padX = Math.max(0, (gridW - columns * cellW) / 2);
-            // Top only: padding both ends would push the content past the
-            // viewport and raise a scrollbar on a wall that already fits.
-            final int padY = Math.max(0,
-                    (gridH - rows * (rowH + TILE_MARGIN_PX * 2)) / 2);
-            grid.setPadding(padX, padY, padX, 0);
+        // Cells take the shape of the box, not of 16:9. The wall used to size a
+        // 16:9 tile and hand the difference back as padding, which is where the
+        // empty band above the tiles on a narrow pane and the empty columns
+        // either side on a wide one both came from. See WallLayout#cellHeight.
+        final boolean fills = WallLayout.fills(gridW, gridH, n, columns,
+                (int) (MIN_TILE_W_DP * density));
+        final int cellW;
+        final int rowH;
+        if (!fills) {
+            // Too small to lay out legibly: 16:9 on width, and let it scroll.
+            // Stretching cells to fill a box the content has already overflowed
+            // would only squash them.
+            cellW = gridW > 0
+                    ? WallLayout.tileWidth(gridW, gridH, n, columns,
+                            TILE_MARGIN_PX)
+                    : (int) (MIN_TILE_W_DP * density);
+            rowH = (cellW - TILE_MARGIN_PX * 2)
+                    * TILE_ASPECT_H / TILE_ASPECT_W;
+        } else {
+            cellW = gridW / columns;
+            rowH = WallLayout.cellHeight(gridH, n, columns, TILE_MARGIN_PX)
+                    - TILE_MARGIN_PX * 2;
         }
+
+        // No slack left to centre: the cells have taken all of it.
+        grid.setPadding(0, 0, 0, 0);
 
         for (int i = 0; i < n; i++) {
             final Camera c = chosen.get(i);
             final View v = PluginLayoutInflater.inflate(pluginContext,
                     R.layout.wall_tile, null);
 
-            v.setLayoutParams(cell(i, cellW, rowH));
+            // A part-full last row shares the width out rather than leaving
+            // holes -- seven cameras in three columns would otherwise end on one
+            // tile and two empty cells.
+            final int span = fills
+                    ? WallLayout.columnSpan(n, columns, i)
+                    : 1;
+            final int start = fills
+                    ? WallLayout.columnStart(n, columns, i)
+                    : i % columns;
+            v.setLayoutParams(cell(i, cellW * span, rowH, start, span));
 
             final Tile t = new Tile(c, v);
             tiles.add(t);

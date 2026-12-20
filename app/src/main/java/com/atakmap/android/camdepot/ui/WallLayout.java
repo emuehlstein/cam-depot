@@ -45,9 +45,10 @@ final class WallLayout {
      * space instead, which is what makes four fill the box as quadrants and nine
      * fill it as a 3x3.
      *
-     * <p>The aspect never changes -- a tile grows in both directions at once or
-     * not at all. Widening without heightening is the trick that crops the
-     * picture, and {@code cell} explains why that is not acceptable.
+     * <p>This keeps the tile at 16:9 and is now only used when the wall has to
+     * scroll -- see {@link #fills}. A 16:9 tile can only match a box of some
+     * other shape by leaving a band of empty space on one axis, which is
+     * precisely the complaint {@link #cellHeight} exists to answer.
      *
      * @param w       grid width in px
      * @param h       grid height in px, or 0 if not measured yet
@@ -71,20 +72,100 @@ final class WallLayout {
         return Math.min(byWidth, byHeight);
     }
 
+    /**
+     * The outer cell height for {@code n} tiles in {@code cols} columns inside a
+     * box {@code h} tall: simply the box divided by the rows.
+     *
+     * <p>This is the whole of the fill. A 16:9 cell in a box of any other shape
+     * has to leave the difference somewhere, and the wall used to hand that
+     * difference back as padding -- a band above the tiles on a narrow pane,
+     * bands either side on a wide one. Letting the cell take the shape of the
+     * box instead means there is no difference left over to park anywhere.
+     *
+     * <p>The picture is not distorted by this. The tile's ImageView is
+     * {@code centerCrop}, so it fills a cell of any shape at its true aspect and
+     * loses the overflow off the edges. Cropping a little off a camera is the
+     * price of the operator getting the whole pane, and
+     * {@link #chooseColumns} spends that price as carefully as it can.
+     */
+    static int cellHeight(int h, int n, int cols, int margin) {
+        if (h <= 0 || n <= 0 || cols <= 0)
+            return 0;
+        return h / rowsFor(n, cols);
+    }
+
+    /**
+     * Whether {@code cols} columns of legible tiles fit the box without
+     * scrolling. When nothing fits, the wall scrolls and goes back to 16:9
+     * tiles sized on width -- stretching a cell to fill a box the content has
+     * already overflowed would only squash it.
+     */
+    static boolean fills(int w, int h, int n, int cols, int minTileW) {
+        if (w <= 0 || h <= 0 || n <= 0 || cols <= 0)
+            return false;
+        return w / cols >= minTileW;
+    }
+
+    /**
+     * How many columns the tile at {@code index} spans.
+     *
+     * <p>Seven cameras in three columns leaves the last row holding one tile and
+     * two empty cells, which is the same hole in the wall by another name. The
+     * stragglers share the full width instead. Columns divide unevenly when the
+     * remainder does not go in cleanly -- five in three columns gives the last
+     * row a 2-wide and a 1-wide cell -- and an uneven row that is full still
+     * beats a tidy one that is half empty.
+     */
+    static int columnSpan(int n, int cols, int index) {
+        if (n <= 0 || cols <= 0 || index < 0 || index >= n)
+            return 1;
+        final int rows = rowsFor(n, cols);
+        final int lastRowStart = (rows - 1) * cols;
+        if (index < lastRowStart)
+            return 1;
+        final int inLastRow = n - lastRowStart;
+        if (inLastRow >= cols)
+            return 1;
+        // Share the row out, and give the earliest tiles the odd column left
+        // over so the spans always add up to exactly the column count.
+        final int place = index - lastRowStart;
+        return cols / inLastRow + (place < cols % inLastRow ? 1 : 0);
+    }
+
+    /** The column a spanning tile starts at, in the same scheme as {@link #columnSpan}. */
+    static int columnStart(int n, int cols, int index) {
+        if (n <= 0 || cols <= 0 || index < 0 || index >= n)
+            return 0;
+        final int rows = rowsFor(n, cols);
+        final int lastRowStart = (rows - 1) * cols;
+        if (index < lastRowStart)
+            return index % cols;
+        int at = 0;
+        for (int i = lastRowStart; i < index; i++)
+            at += columnSpan(n, cols, i);
+        return at;
+    }
+
     /** As {@link #chooseColumns(int, int, int, int, int, int)} with no margin. */
     static int chooseColumns(int w, int h, int n, int maxCols, int minTileW) {
         return chooseColumns(w, h, n, maxCols, minTileW, 0);
     }
 
     /**
-     * Pick the column count that makes each tile as large as possible.
+     * Pick the column count whose cells come out closest to 16:9.
      *
-     * <p>Every count from one up is costed at the size it would actually yield
-     * once both the width and the height are taken into account, and the biggest
-     * tile wins; a tie goes to the fewer columns. That is what turns four tiles
-     * into quadrants on a landscape pane and nine into a 3x3, without either
-     * being special-cased -- a square-ish grid simply measures bigger than a
-     * long row once the height is allowed to constrain it.
+     * <p>Once the cells fill the box, the column count no longer decides how
+     * big a tile is -- the box does, and every count spends all of it. What the
+     * count still decides is the <em>shape</em> of a cell, and so how much of
+     * each camera gets cropped away. The least-cropped arrangement wins.
+     *
+     * <p>This keeps the behaviour the old size-maximising rule was picked for,
+     * because it is the same answer by a different road: in a 16:9-ish pane,
+     * four tiles in two columns are 16:9 cells exactly, and nine in three
+     * columns likewise, so quadrants and a 3x3 still fall out without being
+     * special-cased. On a tall half-width pane a single column of wide tiles now
+     * wins instead of a cramped 2x2, which is correct -- it is the arrangement
+     * that shows the most of each camera.
      *
      * <p>Counts whose tiles would fall under {@code minTileW} do not fit the box
      * at a legible size. If none fit, the wall scrolls, and the answer is then
@@ -108,31 +189,49 @@ final class WallLayout {
             return 1;
 
         final int max = Math.min(n, maxCols);
+        final double want = (double) TILE_ASPECT_W / TILE_ASPECT_H;
         int best = 1;
-        int bestW = 0;
-        boolean bestFits = false;
+        int widestLegible = 0;
+        double bestCost = Double.MAX_VALUE;
 
         for (int c = 1; c <= max; c++) {
-            final int byWidth = w / c;
-            if (byWidth < minTileW)
+            final int cellW = w / c;
+            if (cellW < minTileW)
                 // Narrower than legible, and every further count is narrower.
                 break;
+            widestLegible = c;
 
-            final int cw = tileWidth(w, h, n, c, margin);
-            if (cw >= minTileW) {
-                // Fits the box without scrolling, and can still be read.
-                if (!bestFits || cw > bestW) {
-                    best = c;
-                    bestW = cw;
-                    bestFits = true;
+            final int picH = cellHeight(h, n, c, margin) - margin * 2;
+            if (picH <= 0)
+                continue;
+
+            // Cost every tile, not one representative cell, because the tiles in
+            // a part-full last row are stretched across the leftover columns and
+            // a wide one is cropped harder than its neighbours. Four tiles in
+            // three columns looks ideal until you notice the fourth is a letter
+            // box as wide as the wall.
+            double total = 0;
+            for (int i = 0; i < n; i++) {
+                final int picW = cellW * columnSpan(n, c, i) - margin * 2;
+                if (picW <= 0) {
+                    total = Double.MAX_VALUE;
+                    break;
                 }
-            } else if (!bestFits) {
-                // Nothing fits yet: keep the widest legible count as the
-                // scrolling fallback.
+                // How far this cell is from 16:9, whichever way it is off. A
+                // cell twice as wide as it should be costs the same as one
+                // twice as tall, because either way half the picture is lost.
+                final double have = (double) picW / picH;
+                total += have > want ? have / want : want / have;
+            }
+            // Strictly better, so a tie keeps the earlier -- and so fewer --
+            // column count.
+            final double cost = total / n;
+            if (cost < bestCost) {
                 best = c;
-                bestW = byWidth;
+                bestCost = cost;
             }
         }
-        return best;
+        // Nothing was legible at any count: fall back to one column and scroll.
+        return widestLegible == 0 ? 1 : best;
     }
 }
