@@ -139,7 +139,24 @@ public final class WallView {
     private final StillFetcher fetcher;
 
     private boolean open;
+    /**
+     * How often each tile re-fetches its picture. Tracks the chosen preset --
+     * the interval in the preset is the wall's tempo, and it governs both the
+     * pictures and the re-ranking. The favourites wall has no re-rank interval
+     * to borrow, so it keeps the default.
+     */
     private long periodMs = DEFAULT_PERIOD_MS;
+
+    /**
+     * Longest the wall will spend spreading out its first round of requests.
+     *
+     * <p>The stagger exists so N tiles do not hit the agency in one burst, but
+     * it must not be a slice of the period: at five minutes and sixteen tiles
+     * the last cell would sit blank for most of five minutes before its first
+     * picture. Spread the opening round over a few seconds, then let each tile
+     * settle onto its own period.
+     */
+    private static final long STAGGER_MS = 4_000;
 
     /**
      * What the wall shows, as count/interval pairs. A count of 0 means the
@@ -424,10 +441,11 @@ public final class WallView {
             tiles.add(t);
             grid.addView(v);
 
-            // Each tile gets its own slice of the period, so N tiles spread their
-            // requests across the whole window instead of hitting the agency in
-            // one burst every time the clock comes round.
-            t.start((periodMs / n) * i);
+            // Each tile gets its own slice of the opening window, so N tiles
+            // spread their requests instead of hitting the agency in one burst.
+            // Capped: see STAGGER_MS. A slice of a long period would leave the
+            // last cells blank for minutes.
+            t.start((Math.min(periodMs, STAGGER_MS) / n) * i);
         }
     }
 
@@ -535,6 +553,10 @@ public final class WallView {
         if (which < 0 || which >= PRESET_COUNT.length || which == preset)
             return;
         preset = which;
+        // The preset's interval is the wall's tempo: it drives the pictures as
+        // well as the re-ranking. Favourites carries 0, which means "no
+        // re-rank", not "never refresh", so it falls back to the default.
+        periodMs = PRESET_MS[preset] > 0 ? PRESET_MS[preset] : DEFAULT_PERIOD_MS;
         sourceButton.setText(sourceLabel());
         // Changing source drops incumbency: the old wall has no claim on the
         // tiles of the new one.
