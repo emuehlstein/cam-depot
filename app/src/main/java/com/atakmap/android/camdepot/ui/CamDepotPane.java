@@ -587,11 +587,24 @@ public final class CamDepotPane implements CameraStore.Listener {
                             public double[] wallOrigin() {
                                 // Same origin the list sorts by, so the wall and
                                 // the list never disagree about what is nearest.
-                                final GeoPoint p = originPoint();
+                                //
+                                // That has to include the Suggest point. When one
+                                // is down the list sorts every group by it, so a
+                                // wall still ranking from the truck was answering
+                                // a different question than the list it replaced
+                                // -- the operator asks what can see that bridge
+                                // and gets back whatever happens to be near them.
+                                final GeoPoint p = lookAt != null ? lookAt
+                                        : originPoint();
                                 if (p == null || !p.isValid())
                                     return null;
                                 return new double[] {
                                         p.getLatitude(), p.getLongitude() };
+                            }
+
+                            @Override
+                            public boolean rankingFromSuggestion() {
+                                return lookAt != null;
                             }
 
                             @Override
@@ -2053,6 +2066,14 @@ public final class CamDepotPane implements CameraStore.Listener {
         lastMatched = everyone.size();
         lastTotal = all.size();
         updateStatus();
+
+        // The wall ranks from the Suggest point whenever there is one, so
+        // dropping, dragging or clearing it changes which cameras belong up
+        // there. Every one of those paths already ends here, which is why the
+        // wall is told from this one place rather than from each of them. It
+        // rebuilds only when the set actually changed, so this stays cheap.
+        if (wall != null)
+            wall.originMoved();
     }
 
     /** Nearest first when there is somewhere to measure from, by name otherwise. */

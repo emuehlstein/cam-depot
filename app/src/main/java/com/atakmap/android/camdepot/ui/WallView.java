@@ -118,6 +118,16 @@ public final class WallView {
         double[] wallOrigin();
 
         /**
+         * Whether {@link #wallOrigin()} is currently the Suggest point rather
+         * than the operator's own position.
+         *
+         * <p>Only so the wall can say so. A wall captioned "nearest" while
+         * ranking from a marker dropped thirty miles away is not wrong, but it
+         * looks wrong, and the operator has no way to tell which it is doing.
+         */
+        boolean rankingFromSuggestion();
+
+        /**
          * A context fit to show a dialog on -- the MapView's, in practice.
          * The plugin's own context is not an Activity and will not host one.
          */
@@ -350,6 +360,42 @@ public final class WallView {
             rebuild();
     }
 
+    /**
+     * The point the wall ranks from has moved: the operator dropped, dragged or
+     * cleared the Suggest marker.
+     *
+     * <p>Same rule the timer uses -- rebuild only if the set of cameras really
+     * changed. Nudging the marker a few feet must not tear down every tile's
+     * running fetch, and a wall that blinks whenever the marker twitches is
+     * worse than one that waits a moment. When the set holds, only the caption
+     * needs to catch up, since what it is ranking from may still have changed.
+     */
+    public void originMoved() {
+        if (!open || PRESET_COUNT[preset] == 0)
+            return;
+        final List<Camera> all = resolveSource();
+        if (!WallRanking.sameWall(shown, all))
+            rebuild();
+        else
+            updateSubtitle(shown.size(), all.size());
+    }
+
+    /** How many cameras are up, out of how many, and how often they refresh. */
+    private void updateSubtitle(int showing, int total) {
+        final boolean toSuggestion = PRESET_COUNT[preset] != 0
+                && host.rankingFromSuggestion();
+        if (total > showing)
+            subtitle.setText(pluginContext.getString(
+                    toSuggestion ? R.string.wall_subtitle_capped_suggest
+                            : R.string.wall_subtitle_capped,
+                    showing, total, periodMs / 1000));
+        else
+            subtitle.setText(pluginContext.getString(
+                    toSuggestion ? R.string.wall_subtitle_suggest
+                            : R.string.wall_subtitle,
+                    showing, periodMs / 1000));
+    }
+
     private void rebuild() {
         for (int i = 0; i < tiles.size(); i++)
             tiles.get(i).stop();
@@ -372,14 +418,7 @@ public final class WallView {
         }
         empty.setVisibility(View.GONE);
         grid.setVisibility(View.VISIBLE);
-        if (all.size() > chosen.size())
-            subtitle.setText(pluginContext.getString(
-                    R.string.wall_subtitle_capped,
-                    chosen.size(), all.size(), periodMs / 1000));
-        else
-            subtitle.setText(pluginContext.getString(
-                    R.string.wall_subtitle,
-                    chosen.size(), periodMs / 1000));
+        updateSubtitle(chosen.size(), all.size());
 
         final int n = chosen.size();
 

@@ -33,6 +33,8 @@
     <string name="wall_subtitle_empty">Nothing on the wall</string>
     <string name="wall_subtitle">%1$d cameras, refreshing every %2$d s</string>
     <string name="wall_subtitle_capped">Showing %1$d of %2$d cameras, refreshing every %3$d s</string>
+    <string name="wall_subtitle_suggest">%1$d cameras near the suggestion, refreshing every %2$d s</string>
+    <string name="wall_subtitle_capped_suggest">Showing %1$d of %2$d near the suggestion, refreshing every %3$d s</string>
     <string name="wall_tile_desc">Camera picture</string>
     <string name="wall_expand">Full</string>
     <string name="wall_source_title">Wall shows</string>
