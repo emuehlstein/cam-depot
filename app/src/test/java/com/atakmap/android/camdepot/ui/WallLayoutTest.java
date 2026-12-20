@@ -213,4 +213,28 @@ public class WallLayoutTest {
         // is a grid, not a stack.
         assertTrue(WallLayout.chooseColumns(1600, 900, 7, MAX_COLS, MIN_W) > 1);
     }
+
+    @Test
+    public void nineStayThreeByThreeInEitherPaneWidth() {
+        // Half width and full width, on the 10" tablet the wall is built for.
+        // Nine cameras are a 3x3 in both. Two columns crop less on a narrow
+        // pane, but they spend a row on one double-width straggler, which is
+        // the "goofy" layout this penalty exists to rule out.
+        assertEquals(3, WallLayout.chooseColumns(939, 936, 9, MAX_COLS, MIN_W));
+        assertEquals(3, WallLayout.chooseColumns(1902, 936, 9, MAX_COLS, MIN_W));
+    }
+
+    @Test
+    public void anAwkwardCountIsNotForcedIntoOneColumn() {
+        // Seven is prime: no column count fills the grid, so the penalty must
+        // stay a penalty. Demanding a full grid would stack all seven in one
+        // column, which is exactly the 1.9.2 regression.
+        assertTrue(WallLayout.chooseColumns(1902, 936, 7, MAX_COLS, MIN_W) > 1);
+        assertTrue(WallLayout.chooseColumns(939, 936, 7, MAX_COLS, MIN_W) > 1);
+    }
+
+    @Test
+    public void fourStayQuadrantsOnALandscapePane() {
+        assertEquals(2, WallLayout.chooseColumns(1902, 936, 4, MAX_COLS, MIN_W));
+    }
 }

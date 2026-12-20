@@ -18,6 +18,7 @@ import android.widget.CheckBox;
 import android.widget.CompoundButton;
 import android.widget.EditText;
 import android.widget.ImageView;
+import android.widget.LinearLayout;
 import android.widget.ListView;
 import android.widget.SeekBar;
 import android.widget.TextView;
@@ -598,7 +599,18 @@ public final class CamDepotPane implements CameraStore.Listener {
                                 return mapView.getContext();
                             }
                         });
-                ((ViewGroup) wallPage).addView(wall.page());
+                // MATCH_PARENT explicitly: wall_page is inflated with a null
+                // root, which throws away the root tag's layout_height, so the
+                // container hands it wrap_content instead. The wall then sized
+                // itself to its own contents inside a container that was taller
+                // than it, and the leftover showed up as a dead band under the
+                // bottom row -- and, because the grid was costing arrangements
+                // against a box shorter than the one it had, it picked the
+                // wrong column count to go with it.
+                ((ViewGroup) wallPage).addView(wall.page(),
+                        new LinearLayout.LayoutParams(
+                                LinearLayout.LayoutParams.MATCH_PARENT,
+                                LinearLayout.LayoutParams.MATCH_PARENT));
                 wall.page().findViewById(R.id.btn_wall_back).setOnClickListener(
                         new View.OnClickListener() {
                             @Override

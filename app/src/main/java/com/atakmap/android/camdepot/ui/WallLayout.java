@@ -88,6 +88,14 @@ final class WallLayout {
      * price of the operator getting the whole pane, and
      * {@link #chooseColumns} spends that price as carefully as it can.
      */
+    /**
+     * How hard a part-full grid is penalised, relative to cropping. Two means a
+     * grid with a quarter of its cells empty is charged half again as much as a
+     * full one -- enough to prefer a square arrangement, not so much that an
+     * awkward count gets forced into a single column.
+     */
+    private static final double WASTE_PENALTY = 2.0;
+
     static int cellHeight(int h, int n, int cols, int margin) {
         if (h <= 0 || n <= 0 || cols <= 0)
             return 0;
@@ -223,9 +231,20 @@ final class WallLayout {
                 final double have = (double) picW / picH;
                 total += have > want ? have / want : want / have;
             }
-            // Strictly better, so a tie keeps the earlier -- and so fewer --
-            // column count.
-            final double cost = total / n;
+            // Charge for the cells the cameras do not fill. Nine in two columns
+            // crops less than nine in three, but it spends a row on one tile
+            // stretched double width, and that straggler reads as a mistake
+            // however good the arithmetic is. An arrangement that comes out
+            // square owes nothing here, which is what keeps nine at 3x3 and
+            // four at quadrants in a pane of any shape.
+            //
+            // A penalty rather than a rule, because some counts have no square
+            // arrangement at all: seven is prime, so demanding a full grid would
+            // force it into a single column, and a single column of seven is the
+            // regression this wall has already shipped once.
+            final int cells = rowsFor(n, c) * c;
+            final double waste = (double) (cells - n) / cells;
+            final double cost = total / n * (1 + WASTE_PENALTY * waste);
             if (cost < bestCost) {
                 best = c;
                 bestCost = cost;
