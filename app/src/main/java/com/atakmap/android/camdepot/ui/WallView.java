@@ -150,9 +150,13 @@ public final class WallView {
      * are the ones that tile cleanly, and an interval below half a minute
      * re-ranks faster than a driver crosses anything.
      */
-    private static final int[] PRESET_COUNT = {0, 4, 4, 9, 9, 9, 16, 16};
+    // Twelve goes after the nines and before the sixteens so that the indices
+    // below it do not move: the chosen preset is held by index, and renumbering
+    // would silently change the wall of anyone who had one set.
+    private static final int[] PRESET_COUNT = {0, 4, 4, 9, 9, 9, 12, 12, 16, 16};
     private static final long[] PRESET_MS = {
-            0L, 30000L, 60000L, 30000L, 60000L, 300000L, 60000L, 300000L};
+            0L, 30000L, 60000L, 30000L, 60000L, 300000L, 60000L, 300000L,
+            60000L, 300000L};
 
     /** Index into the presets above. 0 is favourites, which is the default. */
     private int preset;
@@ -266,13 +270,12 @@ public final class WallView {
      * camera costs the operator the top and bottom of the scene.
      */
     private GridLayout.LayoutParams cell(int index, int cellW, int rowH,
-            int start, int span) {
-        // A tile in a part-full last row covers more than one column, so its
-        // position is the running total of the spans before it rather than
-        // index % columns, which would have it start under the previous tile.
+            int start) {
+        // The column is passed in rather than taken as index % columns, because
+        // a centred last row does not start at column zero.
         final GridLayout.LayoutParams lp = new GridLayout.LayoutParams(
                 GridLayout.spec(index / columns),
-                GridLayout.spec(start, span));
+                GridLayout.spec(start));
         lp.width = cellW - TILE_MARGIN_PX * 2;
         lp.height = rowH;
         lp.setMargins(TILE_MARGIN_PX, TILE_MARGIN_PX,
@@ -408,16 +411,14 @@ public final class WallView {
             final View v = PluginLayoutInflater.inflate(pluginContext,
                     R.layout.wall_tile, null);
 
-            // A part-full last row shares the width out rather than leaving
-            // holes -- seven cameras in three columns would otherwise end on one
-            // tile and two empty cells.
-            final int span = fills
-                    ? WallLayout.columnSpan(n, columns, i)
-                    : 1;
+            // A short last row is centred and the spare cells left empty.
+            // Stretching the stragglers to fill them made one camera several
+            // times the width of its neighbours, which read as a bug rather
+            // than as emphasis.
             final int start = fills
                     ? WallLayout.columnStart(n, columns, i)
                     : i % columns;
-            v.setLayoutParams(cell(i, cellW * span, rowH, start, span));
+            v.setLayoutParams(cell(i, cellW, rowH, start));
 
             final Tile t = new Tile(c, v);
             tiles.add(t);
@@ -509,8 +510,14 @@ public final class WallView {
                     : pluginContext.getString(R.string.wall_source_nearest,
                             PRESET_COUNT[i], PRESET_MS[i] / 1000);
 
+        // Resolve the title against the PLUGIN's resources, not the dialog's
+        // context. The dialog is built on ATAK's context so that it has an
+        // Activity to attach to, and setTitle(int) would look a plugin resource
+        // id up in ATAK's table, where it means something else entirely -- it
+        // came out as the literal text "#ff92a844", which is whatever colour
+        // happens to live at that id in the host.
         new AlertDialog.Builder(host.uiContext())
-                .setTitle(R.string.wall_source_title)
+                .setTitle(pluginContext.getString(R.string.wall_source_title))
                 .setSingleChoiceItems(labels, preset,
                         new DialogInterface.OnClickListener() {
                             @Override

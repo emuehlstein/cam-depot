@@ -132,14 +132,17 @@ public class WallLayoutTest {
     @Test
     public void sevenTilesOnATabletSpreadAcrossColumns() {
         // The 1.9.2 regression, as seen on a 10" tablet: seven cameras came up
-        // in a single vertical row. The arithmetic was never the problem -- a
-        // 1400 x 1000 box gives one column 243 px tiles, two 435 px, three
-        // 466 px, four only 350 px, so three wins and the wall reads 3/3/1.
+        // in a single vertical row. What broke it was the grid being measured
+        // for its own contents, so the width fed back on itself and collapsed.
+        // Keeping the case here pins the intent even though only a layout pass
+        // can reproduce the bug.
         //
-        // What broke it was the grid being measured for its own contents, so
-        // the width fed back on itself and collapsed. Keeping the case here
-        // pins the intent even though only a layout pass can reproduce the bug.
-        assertEquals(3, WallLayout.chooseColumns(1400, 1000, 7, MAX_COLS, 225, 3));
+        // This asserts "more than one column" rather than a particular count.
+        // It used to demand three, back when the rule maximised tile size. The
+        // rule now balances cropping against empty cells, and for seven in this
+        // box two columns win: 2/2/2/1 leaves one blank where 3/3/1 leaves two.
+        // Both are correct answers to the regression; only the stack is wrong.
+        assertTrue(WallLayout.chooseColumns(1400, 1000, 7, MAX_COLS, 225, 3) > 1);
     }
 
     @Test
@@ -160,43 +163,49 @@ public class WallLayoutTest {
     }
 
     @Test
-    public void aFullGridSpansOneColumnPerTile() {
-        for (int i = 0; i < 9; i++) {
-            assertEquals(1, WallLayout.columnSpan(9, 3, i));
+    public void aFullGridPutsEachTileInItsOwnColumn() {
+        for (int i = 0; i < 9; i++)
             assertEquals(i % 3, WallLayout.columnStart(9, 3, i));
-        }
     }
 
     @Test
-    public void aLoneStragglerTakesTheWholeLastRow() {
-        // Seven in three columns: 3 + 3 + 1, and that last one is stretched
-        // across all three rather than sitting beside two empty cells.
-        assertEquals(1, WallLayout.columnSpan(7, 3, 5));
-        assertEquals(3, WallLayout.columnSpan(7, 3, 6));
-        assertEquals(0, WallLayout.columnStart(7, 3, 6));
-    }
-
-    @Test
-    public void anUnevenLastRowStillAddsUpToTheFullWidth() {
-        // Five in three columns: 3 + 2. Three columns do not halve, so the
-        // first straggler takes two and the second takes one. Uneven, but the
-        // row is full, which is the thing that matters.
-        assertEquals(2, WallLayout.columnSpan(5, 3, 3));
-        assertEquals(1, WallLayout.columnSpan(5, 3, 4));
+    public void aShortLastRowIsCentredAndLeavesBlanks() {
+        // Seven in three columns: 3 + 3 + 1, and the straggler sits in the
+        // middle column with a blank either side. It is NOT stretched across
+        // all three -- see WallLayout#columnStart.
+        assertEquals(1, WallLayout.columnStart(7, 3, 6));
+        // Five in three columns: 3 + 2, leaning left, one blank on the right.
         assertEquals(0, WallLayout.columnStart(5, 3, 3));
-        assertEquals(2, WallLayout.columnStart(5, 3, 4));
+        assertEquals(1, WallLayout.columnStart(5, 3, 4));
+    }
 
-        // Whatever the shape, the spans across the last row total the columns.
+    @Test
+    public void everyTileLandsInsideTheGrid() {
         for (int n = 1; n <= 16; n++) {
             for (int cols = 1; cols <= 4; cols++) {
-                final int rows = WallLayout.rowsFor(n, cols);
-                final int start = (rows - 1) * cols;
-                int total = 0;
-                for (int i = start; i < n; i++)
-                    total += WallLayout.columnSpan(n, cols, i);
-                assertEquals("n=" + n + " cols=" + cols, cols, total);
+                for (int i = 0; i < n; i++) {
+                    final int at = WallLayout.columnStart(n, cols, i);
+                    assertTrue("n=" + n + " cols=" + cols + " i=" + i,
+                            at >= 0 && at < cols);
+                }
             }
         }
+    }
+
+    @Test
+    public void sixteenIsFourByFourInEitherPaneWidth() {
+        // Three columns crop less on a narrow pane but leave a lone straggler
+        // on a sixth row. A full grid of slightly squarer tiles is better.
+        assertEquals(4, WallLayout.chooseColumns(939, 936, 16, MAX_COLS, MIN_W));
+        assertEquals(4, WallLayout.chooseColumns(1902, 936, 16, MAX_COLS, MIN_W));
+    }
+
+    @Test
+    public void twelveIsThreeByFourAndFillsItsGrid() {
+        // Eric's new preset: 3 wide on a half pane, 4 wide on a full one, and
+        // no blanks either way.
+        assertEquals(3, WallLayout.chooseColumns(939, 936, 12, MAX_COLS, MIN_W));
+        assertEquals(4, WallLayout.chooseColumns(1902, 936, 12, MAX_COLS, MIN_W));
     }
 
     @Test

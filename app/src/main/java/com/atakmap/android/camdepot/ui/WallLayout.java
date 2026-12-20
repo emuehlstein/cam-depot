@@ -88,14 +88,6 @@ final class WallLayout {
      * price of the operator getting the whole pane, and
      * {@link #chooseColumns} spends that price as carefully as it can.
      */
-    /**
-     * How hard a part-full grid is penalised, relative to cropping. Two means a
-     * grid with a quarter of its cells empty is charged half again as much as a
-     * full one -- enough to prefer a square arrangement, not so much that an
-     * awkward count gets forced into a single column.
-     */
-    private static final double WASTE_PENALTY = 2.0;
-
     static int cellHeight(int h, int n, int cols, int margin) {
         if (h <= 0 || n <= 0 || cols <= 0)
             return 0;
@@ -115,32 +107,19 @@ final class WallLayout {
     }
 
     /**
-     * How many columns the tile at {@code index} spans.
+     * Which column the tile at {@code index} sits in.
      *
-     * <p>Seven cameras in three columns leaves the last row holding one tile and
-     * two empty cells, which is the same hole in the wall by another name. The
-     * stragglers share the full width instead. Columns divide unevenly when the
-     * remainder does not go in cleanly -- five in three columns gives the last
-     * row a 2-wide and a 1-wide cell -- and an uneven row that is full still
-     * beats a tidy one that is half empty.
+     * <p>Every tile is one column wide. A short last row is centred and the
+     * leftover cells are simply left empty, which is a deliberate choice: the
+     * alternative, stretching the stragglers across the spare columns, made one
+     * camera several times the width of its neighbours and read as a mistake
+     * rather than as emphasis.
+     *
+     * <p>Promoting a camera to a larger tile is a good idea, but it is a
+     * feature and not a side effect of an awkward count -- it needs the operator
+     * to choose which camera, and it needs the tile to grow in both directions
+     * to keep its shape. Until then a blank is the honest answer.
      */
-    static int columnSpan(int n, int cols, int index) {
-        if (n <= 0 || cols <= 0 || index < 0 || index >= n)
-            return 1;
-        final int rows = rowsFor(n, cols);
-        final int lastRowStart = (rows - 1) * cols;
-        if (index < lastRowStart)
-            return 1;
-        final int inLastRow = n - lastRowStart;
-        if (inLastRow >= cols)
-            return 1;
-        // Share the row out, and give the earliest tiles the odd column left
-        // over so the spans always add up to exactly the column count.
-        final int place = index - lastRowStart;
-        return cols / inLastRow + (place < cols % inLastRow ? 1 : 0);
-    }
-
-    /** The column a spanning tile starts at, in the same scheme as {@link #columnSpan}. */
     static int columnStart(int n, int cols, int index) {
         if (n <= 0 || cols <= 0 || index < 0 || index >= n)
             return 0;
@@ -148,11 +127,26 @@ final class WallLayout {
         final int lastRowStart = (rows - 1) * cols;
         if (index < lastRowStart)
             return index % cols;
-        int at = 0;
-        for (int i = lastRowStart; i < index; i++)
-            at += columnSpan(n, cols, i);
-        return at;
+        final int inLastRow = n - lastRowStart;
+        // Odd leftovers lean left, which looks settled; the alternative is a
+        // half-cell offset that lines up with nothing above it.
+        return (cols - inLastRow) / 2 + (index - lastRowStart);
     }
+
+    /**
+     * How hard a part-full grid is penalised, relative to cropping.
+     *
+     * <p>High, because an empty cell is now genuinely empty -- nothing grows to
+     * cover it, so it is pane the operator paid for and did not get. At six, a
+     * grid one cell short of full is charged about two-thirds again as much as a
+     * full one, which is what keeps sixteen at 4x4 on a narrow pane instead of
+     * three columns and a lone straggler.
+     *
+     * <p>Still a penalty and not a rule: seven is prime, so no arrangement fills
+     * its grid, and refusing part-full grids outright would stack all seven in a
+     * single column -- the regression 1.9.2 already shipped once.
+     */
+    private static final double WASTE_PENALTY = 6.0;
 
     /** As {@link #chooseColumns(int, int, int, int, int, int)} with no margin. */
     static int chooseColumns(int w, int h, int n, int maxCols, int minTileW) {
@@ -213,24 +207,15 @@ final class WallLayout {
             if (picH <= 0)
                 continue;
 
-            // Cost every tile, not one representative cell, because the tiles in
-            // a part-full last row are stretched across the leftover columns and
-            // a wide one is cropped harder than its neighbours. Four tiles in
-            // three columns looks ideal until you notice the fourth is a letter
-            // box as wide as the wall.
-            double total = 0;
-            for (int i = 0; i < n; i++) {
-                final int picW = cellW * columnSpan(n, c, i) - margin * 2;
-                if (picW <= 0) {
-                    total = Double.MAX_VALUE;
-                    break;
-                }
-                // How far this cell is from 16:9, whichever way it is off. A
-                // cell twice as wide as it should be costs the same as one
-                // twice as tall, because either way half the picture is lost.
-                final double have = (double) picW / picH;
-                total += have > want ? have / want : want / have;
-            }
+            final int picW = cellW - margin * 2;
+            if (picW <= 0)
+                continue;
+            // How far a cell is from 16:9, whichever way it is off. A cell
+            // twice as wide as it should be costs the same as one twice as
+            // tall, because either way half the picture is lost. Every cell is
+            // the same shape now, so one of them speaks for all.
+            final double have = (double) picW / picH;
+            final double crop = have > want ? have / want : want / have;
             // Charge for the cells the cameras do not fill. Nine in two columns
             // crops less than nine in three, but it spends a row on one tile
             // stretched double width, and that straggler reads as a mistake
@@ -244,7 +229,7 @@ final class WallLayout {
             // regression this wall has already shipped once.
             final int cells = rowsFor(n, c) * c;
             final double waste = (double) (cells - n) / cells;
-            final double cost = total / n * (1 + WASTE_PENALTY * waste);
+            final double cost = crop * (1 + WASTE_PENALTY * waste);
             if (cost < bestCost) {
                 best = c;
                 bestCost = cost;
