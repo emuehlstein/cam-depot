@@ -80,12 +80,45 @@ public class WallLayoutTest {
     }
 
     @Test
-    public void shortPaneAddsColumnsUntilTheRowsFit() {
-        // 1200 x 400 box, 4 tiles: one column does not fit, two columns of
-        // 600 px = 337 px tall, two rows = 674 px, still too tall; three
-        // columns of 400 px = 225 px tall, two rows = 450 px, too tall;
-        // four columns of 300 px = 168 px tall, one row fits.
-        assertEquals(4, WallLayout.chooseColumns(1200, 400, 4, MAX_COLS, MIN_W));
+    public void shortPanePrefersTheArrangementWithBiggerTiles() {
+        // 1200 x 400 box, 4 tiles. Every count fits once the height is allowed
+        // to constrain the tile, so the biggest tile wins: one column yields
+        // 177 px, two yields 355, three also 355, four only 300. Two columns it
+        // is -- a 2x2 of 355 px tiles beats a single row of 300 px ones.
+        assertEquals(2, WallLayout.chooseColumns(1200, 400, 4, MAX_COLS, MIN_W));
+    }
+
+    @Test
+    public void fourTilesFillALandscapeBoxAsQuadrants() {
+        // 1600 x 900, 4 tiles: two columns give 800 px tiles, 450 px tall,
+        // two rows = 900 px. The box is filled exactly.
+        assertEquals(2, WallLayout.chooseColumns(1600, 900, 4, MAX_COLS, MIN_W));
+        assertEquals(800, WallLayout.tileWidth(1600, 900, 4, 2, 0));
+    }
+
+    @Test
+    public void nineTilesFillALandscapeBoxAsThreeByThree() {
+        // Same box, 9 tiles: three columns of 533 px, 300 px tall, three rows
+        // = 900 px. Four columns would only make the tiles smaller.
+        assertEquals(3, WallLayout.chooseColumns(1600, 900, 9, MAX_COLS, MIN_W));
+        assertEquals(533, WallLayout.tileWidth(1600, 900, 9, 3, 0));
+    }
+
+    @Test
+    public void tilesGrowIntoSpareHeightRatherThanLeavingItEmpty() {
+        // The regression this guards: sizing on width alone gave a 2x2 in a
+        // 1600 x 900 box tiles of 800 px either way, but in a 1600 x 1800 box
+        // the width still caps them at 800 -- while a 1600 x 500 box must pull
+        // them down to 444 instead of overflowing.
+        assertEquals(800, WallLayout.tileWidth(1600, 1800, 4, 2, 0));
+        assertEquals(444, WallLayout.tileWidth(1600, 500, 4, 2, 0));
+    }
+
+    @Test
+    public void tileWidthLeavesRoomForTheMargins() {
+        // 900 px of height, two rows, 10 px margin a side: each row may use
+        // 450 px, of which 430 is picture, so the tile is 430 * 16/9 + 20.
+        assertEquals(784, WallLayout.tileWidth(1600, 900, 4, 2, 10));
     }
 
     @Test

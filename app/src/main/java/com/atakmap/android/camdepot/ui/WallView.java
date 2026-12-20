@@ -202,7 +202,7 @@ public final class WallView {
     /** Column count for {@code n} tiles in the grid; see {@link WallLayout}. */
     private int chooseColumns(int w, int h, int n) {
         return WallLayout.chooseColumns(w, h, n, MAX_COLUMNS,
-                (int) (MIN_TILE_W_DP * density));
+                (int) (MIN_TILE_W_DP * density), TILE_MARGIN_PX);
     }
 
     /**
@@ -302,9 +302,10 @@ public final class WallView {
 
         final int n = chosen.size();
 
-        // Width first, then how many rows that implies, then one row height for
-        // the lot. Sizing every picture here rather than in the layout is what
-        // lets the wall reflow when the pane changes width.
+        // Columns first, then the tile size that column count actually yields in
+        // the measured box, then one row height for the lot. Sizing every picture
+        // here rather than in the layout is what lets the wall reflow when the
+        // pane changes shape.
         columns = chooseColumns(gridW, gridH, n);
         grid.setColumnCount(columns);
 
@@ -313,8 +314,12 @@ public final class WallView {
         // match_parent, which collapses to nothing inside a wrap_content cell and
         // leaves the operator a blank wall. The layout listener corrects this as
         // soon as a real width exists.
+        //
+        // The tile takes the height into account as well as the width, so a wall
+        // with room to spare grows into it instead of leaving a band of empty
+        // space below the last row. See WallLayout#tileWidth.
         final int cellW = gridW > 0
-                ? gridW / columns
+                ? WallLayout.tileWidth(gridW, gridH, n, columns, TILE_MARGIN_PX)
                 : (int) (MIN_TILE_W_DP * density);
         final int rowH = (cellW - TILE_MARGIN_PX * 2)
                 * TILE_ASPECT_H / TILE_ASPECT_W;
