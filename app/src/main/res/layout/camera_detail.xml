@@ -134,6 +134,19 @@
             android:visibility="gone"
             android:text="Go to" />
 
+        <!-- Shares the wall's two labels, "Full" and "Half", because it is the
+             same promise about the same pane edge and two spellings of it would
+             be worse than one shared string. Pane mode only: the dialog is not
+             a pane and has no width to trade. -->
+        <Button
+            style="@style/TakwerxButton"
+            android:id="@+id/detail_wide"
+            android:layout_width="0dp"
+            android:layout_weight="1"
+            android:layout_height="wrap_content"
+            android:visibility="gone"
+            android:text="@string/wall_expand" />
+
         <Button
             style="@style/TakwerxButton"
             android:id="@+id/close_pane"

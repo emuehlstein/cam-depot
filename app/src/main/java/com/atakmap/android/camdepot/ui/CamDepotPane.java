@@ -740,7 +740,29 @@ public final class CamDepotPane implements CameraStore.Listener {
          * the plugin class is the only thing holding the Pane to rebuild.
          */
         void setWide(boolean wide);
+
+        /**
+         * The same trade, for the single-camera pane.
+         *
+         * <p>Separate from {@link #setWide(boolean)} because the detail is its
+         * own Pane, built at its own width ratio. One camera benefits from the
+         * room more obviously than the wall does -- it is the view the operator
+         * is actually reading a plate or a queue length off -- and it is the
+         * one place the picture is never cropped, so the extra width all goes
+         * into the frame rather than into filling a box.
+         */
+        void setDetailWide(boolean wide);
     }
+
+    /**
+     * Whether the single-camera pane is currently asked to take the screen.
+     *
+     * <p>Sticky across cameras on purpose. Widening is a statement about how
+     * the operator wants to look at pictures, not about one camera, and having
+     * to reach for the button again on every tap of the list would make the
+     * full-width pane not worth having.
+     */
+    private boolean detailWide;
 
     private DetailHost detailHost;
 
@@ -2561,6 +2583,20 @@ public final class CamDepotPane implements CameraStore.Listener {
                             detailHost.hideDetailPane();
                         }
                     });
+            final Button wideButton = v.findViewById(R.id.detail_wide);
+            wideButton.setVisibility(View.VISIBLE);
+            wideButton.setText(detailWide
+                    ? R.string.wall_collapse : R.string.wall_expand);
+            wideButton.setOnClickListener(new View.OnClickListener() {
+                @Override
+                public void onClick(View b) {
+                    detailWide = !detailWide;
+                    ((Button) b).setText(detailWide
+                            ? R.string.wall_collapse : R.string.wall_expand);
+                    detailHost.setDetailWide(detailWide);
+                }
+            });
+
             detailHost.showDetailPane(v);
             load.run();
             return;

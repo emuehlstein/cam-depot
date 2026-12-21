@@ -53,6 +53,22 @@ public class CamDepot implements IPlugin {
     /** Second pane holding a single camera's picture, so the map stays live. */
     Pane detailPane;
     /**
+     * Width ratio for the detail pane, kept apart from {@link #widthRatio}.
+     *
+     * <p>The two panes share a slot but not a width: the operator can want the
+     * list at half and a picture at full without one answer overwriting the
+     * other every time the slot changes hands.
+     */
+    private double detailWidthRatio = 0.5D;
+    /**
+     * The view currently inside {@link #detailPane}.
+     *
+     * <p>Held so a width change can raise a new Pane around the same view. The
+     * picture, its load state and the camera it belongs to all live in the
+     * view, so reusing it is what makes widening free rather than a reload.
+     */
+    private android.view.View detailView;
+    /**
      * True only while one detail pane is being swapped for another.
      *
      * <p>Closing the old one fires {@code onPaneClose}, which would otherwise put the
@@ -228,10 +244,12 @@ public class CamDepot implements IPlugin {
                     }
                     final Pane opened = new PaneBuilder(v)
                             .setMetaValue(Pane.RELATIVE_LOCATION, Pane.Location.Default)
-                            .setMetaValue(Pane.PREFERRED_WIDTH_RATIO, 0.5D)
+                            .setMetaValue(Pane.PREFERRED_WIDTH_RATIO,
+                                    detailWidthRatio)
                             .setMetaValue(Pane.PREFERRED_HEIGHT_RATIO, 0.5D)
                             .build();
                     detailPane = opened;
+                    detailView = v;
                     keepListClosedOnce = false;
                     // Both panes live in the same slot, so opening a camera REPLACES
                     // the camera list rather than sitting beside it. Closing the
@@ -271,6 +289,31 @@ public class CamDepot implements IPlugin {
                 public void hideDetailPane() {
                     if (detailPane != null && uiService.isPaneVisible(detailPane))
                         uiService.closePane(detailPane);
+                }
+
+                @Override
+                public void setDetailWide(boolean wide) {
+                    final double want = wide ? 1.0D : 0.5D;
+                    if (want == detailWidthRatio)
+                        return;
+                    detailWidthRatio = want;
+                    // Same constraint the wall runs into: a Pane's metadata is
+                    // fixed once built, so the width only changes by raising a
+                    // new Pane around the view the old one was holding.
+                    if (detailView == null || detailPane == null
+                            || !uiService.isPaneVisible(detailPane))
+                        return;     // nothing up; the next open uses the ratio
+                    final android.view.View v = detailView;
+                    // Closing this pane would otherwise be read as the operator
+                    // leaving the camera, and put the list back over the top of
+                    // the picture we are about to re-raise.
+                    swappingDetail = true;
+                    uiService.closePane(detailPane);
+                    // ATAK parented the view for the old pane and a view can
+                    // only have one parent.
+                    if (v.getParent() instanceof android.view.ViewGroup)
+                        ((android.view.ViewGroup) v.getParent()).removeView(v);
+                    showDetailPane(v);
                 }
 
                 @Override
