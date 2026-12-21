@@ -1645,6 +1645,14 @@ public final class CamDepotPane implements CameraStore.Listener {
         adapter.notifyDataSetChanged();
         if (favoritesFirst)
             apply();
+
+        // A Favourites wall IS the favourites set, so starring from the list or
+        // from the detail pane changes what belongs on it while it is open. Both
+        // star listeners funnel through here, so the wall is told once from this
+        // one place. refreshMembership() rebuilds only a Favourites wall that is
+        // actually open -- a nearest-X wall ranks by distance and does not care.
+        if (wall != null)
+            wall.refreshMembership();
     }
 
     /**
